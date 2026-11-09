@@ -18,6 +18,8 @@ const DESCRIPCIONES_ABONOS = [
   "Venta Adquirente KLAP",
   "Venta App Copec Sin Autorizador",
   "Venta App Copec BPE (Propina)",
+  "Venta Tarjetas Mov",
+  "Venta Tarjetas Mov IVA",
 ];
 
 const FORMAS_PAGO_CONCILIABLES = new Set([
