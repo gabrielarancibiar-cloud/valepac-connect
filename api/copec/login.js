@@ -12,6 +12,9 @@ const COPEC_SCOPE = process.env.COPEC_SCOPE || "openid";
 
 const MARGEN_EXPIRACION_MS = 60_000;
 const MAX_REDIRECCIONES = 8;
+const GMAIL_REMITENTE = "noresponder-idp@copec.cl";
+const GMAIL_ASUNTO = "Código de verificación de seguridad";
+const GMAIL_ESPERA_MS = 25_000;
 
 let tokenEnMemoria = null;
 let tokenEnMemoriaExpiraEn = 0;
@@ -87,6 +90,43 @@ function extraerFormularioLogin(html, urlActual) {
     action: new URL(accion || "/oauth2/authorize", urlActual).toString(),
     campos,
   };
+}
+
+function extraerFormularioSegundoFactor(html, urlActual) {
+  for (const coincidencia of html.matchAll(/<form\b[^>]*>[\s\S]*?<\/form>/gi)) {
+    const formulario = coincidencia[0];
+    if (!Array.from(formulario.matchAll(/<input\b[^>]*>/gi)).some(
+      ([etiqueta]) => obtenerAtributoHtml(etiqueta, "name") === "code"
+    )) {
+      continue;
+    }
+
+    const accion = obtenerAtributoHtml(
+      formulario.match(/<form\b[^>]*>/i)?.[0] || "",
+      "action"
+    );
+    const action = new URL(accion || urlActual, urlActual);
+    const origenAuth = new URL(COPEC_AUTH_URL).origin;
+    if (
+      action.origin !== origenAuth ||
+      action.pathname !== "/oauth2/two-factor"
+    ) {
+      throw new Error("FusionAuth mostró un formulario MFA inesperado.");
+    }
+
+    const campos = new URLSearchParams();
+    for (const [etiqueta] of formulario.matchAll(/<input\b[^>]*>/gi)) {
+      const nombre = obtenerAtributoHtml(etiqueta, "name");
+      if (!nombre || nombre === "code") continue;
+      const tipo = obtenerAtributoHtml(etiqueta, "type").toLowerCase();
+      if ((tipo === "checkbox" || tipo === "radio") &&
+          !/\schecked(?:\s|=|>)/i.test(etiqueta)) continue;
+      campos.append(nombre, obtenerAtributoHtml(etiqueta, "value"));
+    }
+    if (campos.has("trustComputer")) campos.set("trustComputer", "false");
+    return { action: action.toString(), campos };
+  }
+  return null;
 }
 
 function separarSetCookie(valor) {
@@ -188,7 +228,7 @@ async function abrirPaginaAutorizacion(urlInicial, cookieJar) {
 
 function clasificarPaginaDeLogin(html) {
   if (/two.factor|multi.factor|verification code|authenticator|\bmfa\b/i.test(html)) {
-    return "FusionAuth solicitó un segundo factor. El acceso automático requiere una cuenta sin MFA interactivo.";
+    return "FusionAuth solicitó un segundo factor. Configura COPEC_MFA_RECOVERY_CODE para usar un código de recuperación disponible.";
   }
 
   if (/captcha/i.test(html) && !/name=["']captcha_token["'][^>]*value=["']["']/i.test(html)) {
@@ -202,18 +242,138 @@ function clasificarPaginaDeLogin(html) {
   return "FusionAuth no completó el inicio de sesión. Revisa las credenciales o si el portal solicita una verificación adicional.";
 }
 
+function gmailConfigurado() {
+  return [
+    process.env.GMAIL_MFA_CLIENT_ID,
+    process.env.GMAIL_MFA_CLIENT_SECRET,
+    process.env.GMAIL_MFA_REFRESH_TOKEN,
+  ].every(Boolean);
+}
+
+function partesTextoPlano(payload) {
+  if (!payload) return [];
+  const texto = payload.mimeType === "text/plain" && payload.body?.data
+    ? [Buffer.from(payload.body.data, "base64url").toString("utf8")]
+    : [];
+  return [...texto, ...(payload.parts || []).flatMap(partesTextoPlano)];
+}
+
+async function obtenerCodigoCorreo(inicioMs) {
+  const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_id: process.env.GMAIL_MFA_CLIENT_ID,
+      client_secret: process.env.GMAIL_MFA_CLIENT_SECRET,
+      refresh_token: process.env.GMAIL_MFA_REFRESH_TOKEN,
+      grant_type: "refresh_token",
+    }).toString(),
+  });
+  if (!tokenResponse.ok) {
+    throw new Error("No se pudo renovar el acceso de solo lectura a Gmail para MFA.");
+  }
+  const { access_token: accessToken } = await tokenResponse.json();
+  if (!accessToken) throw new Error("Google no entregó un token de acceso a Gmail.");
+
+  const headers = { Authorization: `Bearer ${accessToken}` };
+  const query = `from:${GMAIL_REMITENTE} subject:"${GMAIL_ASUNTO}" after:${Math.floor(inicioMs / 1000) - 1}`;
+  const limite = Date.now() + GMAIL_ESPERA_MS;
+  const vistos = new Set();
+
+  do {
+    const listaUrl = new URL("https://gmail.googleapis.com/gmail/v1/users/me/messages");
+    listaUrl.searchParams.set("q", query);
+    listaUrl.searchParams.set("maxResults", "10");
+    const listaResponse = await fetch(listaUrl, { headers });
+    if (!listaResponse.ok) throw new Error("Gmail rechazó la búsqueda del código MFA.");
+    const { messages = [] } = await listaResponse.json();
+
+    for (const { id } of messages) {
+      if (!id || vistos.has(id)) continue;
+      const mensajeResponse = await fetch(
+        `https://gmail.googleapis.com/gmail/v1/users/me/messages/${encodeURIComponent(id)}?format=full`,
+        { headers }
+      );
+      if (!mensajeResponse.ok) throw new Error("Gmail no permitió leer el correo MFA.");
+      const mensaje = await mensajeResponse.json();
+      if (!(Number(mensaje.internalDate) >= inicioMs)) {
+        vistos.add(id);
+        continue;
+      }
+      const cabecera = (nombre) =>
+        mensaje.payload?.headers?.find((h) => h.name?.toLowerCase() === nombre)?.value || "";
+      const remitente = cabecera("from").match(/<([^>]+)>/)?.[1] || cabecera("from");
+      if (remitente.trim().toLowerCase() !== GMAIL_REMITENTE ||
+          cabecera("subject").trim() !== GMAIL_ASUNTO) {
+        vistos.add(id);
+        continue;
+      }
+      const texto = partesTextoPlano(mensaje.payload).join("\n");
+      const codigos = [...texto.matchAll(/(?<![\dA-Za-z])\d{6,8}(?![\dA-Za-z])/g)]
+        .map(([codigo]) => codigo);
+      if (codigos.length === 1) return codigos[0];
+      vistos.add(id);
+    }
+
+    if (Date.now() < limite) await new Promise((resolve) => setTimeout(resolve, 1500));
+  } while (Date.now() < limite);
+
+  throw new Error("No llegó a tiempo un código nuevo de Copec al correo autorizado.");
+}
+
 async function extraerCodigoDeRedirecciones(
   respuestaInicial,
   urlInicial,
   cookieJar,
-  stateEsperado
+  stateEsperado,
+  inicioMfaMs
 ) {
   let respuesta = respuestaInicial;
   let urlActual = urlInicial;
+  let codigoMfaEnviado = false;
 
   for (let intento = 0; intento <= MAX_REDIRECCIONES; intento += 1) {
     if (!esRedireccion(respuesta.status)) {
       const html = await respuesta.text();
+      const formularioMfa = extraerFormularioSegundoFactor(html, urlActual);
+      if (formularioMfa) {
+        if (codigoMfaEnviado) {
+          throw new Error("FusionAuth rechazó el código MFA enviado.");
+        }
+        const codigoMfa = gmailConfigurado()
+          ? await obtenerCodigoCorreo(inicioMfaMs)
+          : process.env.COPEC_MFA_RECOVERY_CODE?.trim();
+        if (!codigoMfa) {
+          throw new Error(
+            "FusionAuth solicitó MFA. Configura Gmail OAuth o COPEC_MFA_RECOVERY_CODE en Vercel."
+          );
+        }
+        if (!/^([A-Za-z0-9]{5}-[A-Za-z0-9]{5}|\d{6,8})$/.test(codigoMfa)) {
+          throw new Error(
+            "El código MFA debe ser numérico o tener cinco caracteres, un guion y cinco caracteres."
+          );
+        }
+        formularioMfa.campos.set("code", codigoMfa);
+        codigoMfaEnviado = true;
+        const paginaSegundoFactor = urlActual;
+        urlActual = formularioMfa.action;
+        respuesta = await fetchConCookies(
+          urlActual,
+          {
+            method: "POST",
+            headers: {
+              Accept: "text/html,application/xhtml+xml",
+              "Accept-Language": "es-CL,es;q=0.9,en;q=0.8",
+              "Content-Type": "application/x-www-form-urlencoded",
+              Origin: new URL(COPEC_AUTH_URL).origin,
+              Referer: paginaSegundoFactor,
+            },
+            body: formularioMfa.campos.toString(),
+          },
+          cookieJar
+        );
+        continue;
+      }
       throw new Error(clasificarPaginaDeLogin(html));
     }
 
@@ -349,6 +509,7 @@ export async function iniciarSesionCopec() {
   formulario.campos.set("__cb_rememberDevice", "false");
   formulario.campos.set("rememberDevice", "true");
 
+  const inicioMfaMs = Date.now();
   const respuestaLogin = await fetchConCookies(
     formulario.action,
     {
@@ -369,7 +530,8 @@ export async function iniciarSesionCopec() {
     respuestaLogin,
     formulario.action,
     cookieJar,
-    state
+    state,
+    inicioMfaMs
   );
 
   const tokenUrl = new URL("/oauth2/token", COPEC_AUTH_URL);
