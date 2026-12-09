@@ -16,6 +16,12 @@ const GMAIL_REMITENTE = "noresponder-idp@copec.cl";
 const GMAIL_ASUNTO = "Código de verificación de seguridad";
 const GMAIL_ESPERA_MS = 25_000;
 
+function asuntoCodigoCopecValido(asunto) {
+  return /^Código de verificación de seguridad(?:\s*[-–—]\s*Copec)?$/i.test(
+    String(asunto || "").trim()
+  );
+}
+
 let tokenEnMemoria = null;
 let tokenEnMemoriaExpiraEn = 0;
 
@@ -227,10 +233,6 @@ async function abrirPaginaAutorizacion(urlInicial, cookieJar) {
 }
 
 function clasificarPaginaDeLogin(html) {
-  if (/two.factor|multi.factor|verification code|authenticator|\bmfa\b/i.test(html)) {
-    return "FusionAuth solicitó un segundo factor. Configura COPEC_MFA_RECOVERY_CODE para usar un código de recuperación disponible.";
-  }
-
   if (/captcha/i.test(html) && !/name=["']captcha_token["'][^>]*value=["']["']/i.test(html)) {
     return "FusionAuth solicitó un CAPTCHA y no puede completarse automáticamente.";
   }
@@ -239,7 +241,7 @@ function clasificarPaginaDeLogin(html) {
     return "FusionAuth rechazó el usuario o la contraseña de Copec.";
   }
 
-  return "FusionAuth no completó el inicio de sesión. Revisa las credenciales o si el portal solicita una verificación adicional.";
+  return "FusionAuth no entregó un formulario MFA compatible. Comprueba que la cuenta esté habilitada y que COPEC_USUARIO y COPEC_PASSWORD correspondan a esa cuenta.";
 }
 
 function gmailConfigurado() {
@@ -304,7 +306,7 @@ async function obtenerCodigoCorreo(inicioMs) {
         mensaje.payload?.headers?.find((h) => h.name?.toLowerCase() === nombre)?.value || "";
       const remitente = cabecera("from").match(/<([^>]+)>/)?.[1] || cabecera("from");
       if (remitente.trim().toLowerCase() !== GMAIL_REMITENTE ||
-          cabecera("subject").trim() !== GMAIL_ASUNTO) {
+          !asuntoCodigoCopecValido(cabecera("subject"))) {
         vistos.add(id);
         continue;
       }

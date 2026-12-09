@@ -32,7 +32,7 @@ after(() => {
   }
 });
 
-function prepararFlujo({ codigo, rechazo = false, gmail = false } = {}) {
+function prepararFlujo({ codigo, rechazo = false, gmail = false, loginNoValido = false } = {}) {
   process.env.COPEC_USUARIO = "usuario@example.test";
   process.env.COPEC_PASSWORD = "password-de-prueba";
   if (codigo === undefined) delete process.env.COPEC_MFA_RECOVERY_CODE;
@@ -60,7 +60,7 @@ function prepararFlujo({ codigo, rechazo = false, gmail = false } = {}) {
         payload: {
           headers: [
             { name: "From", value: "Copec <noresponder-idp@copec.cl>" },
-            { name: "Subject", value: "Código de verificación de seguridad" },
+            { name: "Subject", value: "Código de verificación de seguridad – Copec" },
           ],
           mimeType: "multipart/alternative",
           parts: [{ mimeType: "text/plain", body: {
@@ -77,6 +77,13 @@ function prepararFlujo({ codigo, rechazo = false, gmail = false } = {}) {
       );
     }
     if (destino.pathname === "/oauth2/authorize" && opciones.method === "POST") {
+      if (loginNoValido) {
+        return new Response(
+          '<link href="/css/two-factor.css"><form action="/oauth2/authorize">' +
+            '<input name="loginId"><input name="password"></form>',
+          { status: 200 }
+        );
+      }
       return new Response(null, {
         status: 302,
         headers: { Location: "/oauth2/two-factor" },
@@ -149,6 +156,15 @@ test("si falta configurar MFA, no envía el formulario", async () => {
     ).length,
     0
   );
+});
+
+test("un login sin formulario MFA no sugiere gastar un código de recuperación", async () => {
+  prepararFlujo({ loginNoValido: true, gmail: true });
+  await assert.rejects(iniciarSesionCopec(), (error) => {
+    assert.match(error.message, /COPEC_USUARIO y COPEC_PASSWORD/);
+    assert.doesNotMatch(error.message, /RECOVERY_CODE/);
+    return true;
+  });
 });
 
 test("rechaza el formato antiguo de cuatro más cuatro antes de enviar", async () => {
