@@ -1,5 +1,8 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "api/copec/login.js": { "maxDuration": 60 }
+  },
   "rewrites": [
     { "source": "/api/octano/v1/conciliacion", "destination": "/api/octano?octano_modulo=conciliacion" },
     { "source": "/api/octano/v1/recompra", "destination": "/api/octano?octano_modulo=recompra" },
