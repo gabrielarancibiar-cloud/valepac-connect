@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="es-CL">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="index,follow" />
+    <title>Acceso Copec por correo | Valepac Connect MFA</title>
+    <link rel="stylesheet" href="/oauth-mfa/estilos.css" />
+  </head>
+  <body>
+    <main class="contenedor">
+      <header class="marca">VALEPAC <span>Connect MFA</span></header>
+      <article class="tarjeta">
+        <p class="etiqueta">Integración de acceso · EDS 40098</p>
+        <h1>Verificación por correo para el Portal Concesionarios Copec</h1>
+        <p>Esta aplicación permite a Valepac Connect y Coseducam Autónomo completar el inicio de sesión autorizado en el Portal Concesionarios Copec cuando Copec solicita un código de seguridad por correo.</p>
+        <h2>Cómo funciona</h2>
+        <p>Con autorización de la cuenta <strong>estacion40098@gmail.com</strong>, la aplicación consulta Gmail para encontrar un correo nuevo de <strong>noresponder-idp@copec.cl</strong> con el asunto de verificación de seguridad. Extrae el código temporal y lo presenta a Copec para completar ese inicio de sesión.</p>
+        <p>El permiso solicitado, <strong>gmail.readonly</strong>, permite técnicamente leer mensajes y ajustes del buzón. La aplicación limita sus consultas a los correos nuevos de verificación de Copec y no envía, modifica ni elimina correos.</p>
+        <nav aria-label="Información de la aplicación">
+          <a class="enlace" href="/oauth-mfa/privacidad.html">Política de privacidad</a>
+          <a class="enlace secundario" href="mailto:estacion40098@gmail.com">Contacto</a>
+        </nav>
+      </article>
+      <footer>Valepac Connect MFA · Uso autorizado para la estación Copec 40098</footer>
+    </main>
+  </body>
+</html>

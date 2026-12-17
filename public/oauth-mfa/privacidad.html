@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="es-CL">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="index,follow" />
+    <title>Política de privacidad | Valepac Connect MFA</title>
+    <link rel="stylesheet" href="/oauth-mfa/estilos.css" />
+  </head>
+  <body>
+    <main class="contenedor">
+      <header class="marca">VALEPAC <span>Connect MFA</span></header>
+      <article class="tarjeta">
+        <p class="etiqueta">Actualizada el 17 de diciembre de 2026</p>
+        <h1>Política de privacidad</h1>
+        <p>Valepac Connect MFA se usa para completar la verificación por correo del acceso autorizado al Portal Concesionarios Copec desde Valepac Connect y Coseducam Autónomo. La cuenta autorizada para este proceso es <strong>estacion40098@gmail.com</strong>.</p>
+        <h2>Datos y permiso de Google</h2>
+        <p>La aplicación solicita el permiso <strong>gmail.readonly</strong>, que técnicamente permite ver mensajes y ajustes de Gmail. Durante cada intento de inicio de sesión, busca correos recibidos después de iniciar el acceso, del remitente <strong>noresponder-idp@copec.cl</strong> y con el asunto de verificación de seguridad. Lee el mensaje coincidente para extraer el código temporal.</p>
+        <h2>Uso y conservación</h2>
+        <p>El código se usa exclusivamente para completar ese inicio de sesión con Copec. La aplicación no guarda de forma persistente el contenido del mensaje ni el código extraído. Las credenciales de autorización de Gmail se conservan como secretos de los servicios que ejecutan la integración y pueden sustituirse o revocarse. El acceso no se utiliza para publicidad ni para vender datos.</p>
+        <h2>Servicios involucrados</h2>
+        <p>Google proporciona Gmail y la autorización OAuth. Vercel ejecuta las integraciones de Valepac Connect y Coseducam Autónomo. El código temporal se envía a Copec para verificar el inicio de sesión. No se entrega el contenido del correo a otros destinatarios mediante esta función.</p>
+        <h2>Control de acceso y contacto</h2>
+        <p>La persona responsable de la cuenta puede revocar el acceso de la aplicación desde la configuración de seguridad de su cuenta de Google. Para consultas sobre este tratamiento, escribe a <a href="mailto:estacion40098@gmail.com">estacion40098@gmail.com</a>.</p>
+        <nav aria-label="Información de la aplicación">
+          <a class="enlace" href="/oauth-mfa/index.html">Volver a la página principal</a>
+        </nav>
+      </article>
+      <footer>Valepac Connect MFA · Uso autorizado para la estación Copec 40098</footer>
+    </main>
+  </body>
+</html>
